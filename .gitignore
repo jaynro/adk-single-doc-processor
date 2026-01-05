@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+
+# Environment
+.env
+
+# PDFs generated locally
+local_storage/*.pdf
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
