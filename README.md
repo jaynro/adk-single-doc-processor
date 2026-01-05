@@ -1,7 +1,3 @@
-Below is a **production-grade `README.md`**, fully aligned with your **latest structure, specs, prompts, Pydantic models, synthetic PDF generator, and DeepEval gates**.
-You can copy this verbatim into your repo root.
-
----
 
 # ADK Single-Doc Processor & Chat
 
@@ -14,32 +10,6 @@ This project is designed to be **deterministic, testable, and resumable over mul
 
 ---
 
-## Core Principles
-
-* **Single-document grounding only**
-* **No RAG, no embeddings, no vector databases**
-* **Confidence-aware extraction** (`confidence_score` + reasoning per field)
-* **Strict refusal policy** for unsupported chat questions
-* **Automated evaluation** with DeepEval (accuracy + hallucination)
-
----
-
-## Repository Structure
-
-```
-adk-single-doc-processor/
-  spec/                     # Spec Kit – durable source of truth
-  prompts/                  # Versioned prompts (ADK + Antigravity)
-  app/                      # FastAPI app, agents, services, models
-  scripts/                  # Synthetic ACORD PDF generator
-  local_storage/             # Local PDFs (default input)
-  tests/                    # DeepEval confidence gates
-  PROJECT_STATUS.md         # Resume point across days
-  README.md
-```
-
----
-
 ## Requirements
 
 * Python **3.10+**
@@ -49,14 +19,12 @@ adk-single-doc-processor/
 ### Python dependencies
 
 Installed via `requirements.txt`:
-
-* fastapi
-* uvicorn
+* fastapi & uvicorn
 * pydantic
 * reportlab
 * google-adk
 * pytest
-* deepeval
+* deepeval (for confidence gates)
 
 ---
 
@@ -80,250 +48,118 @@ pip install -r requirements.txt
 
 ### 3. Environment variables
 
-Create `.env` from `.env.example`:
+Create a `.env` file in the root directory:
 
 ```bash
 GOOGLE_API_KEY=your_gemini_api_key
 ```
 
----
+### 4. Generative Synthetic Data
 
-## Generate the Synthetic ACORD-140 PDF
-
-This project uses a **deterministic, searchable ACORD-140 PDF** generated with ReportLab.
-
-### Generate default PDF
+Generate the default test PDF artifact:
 
 ```bash
 python scripts/generate_synthetic_acord_140.py
 ```
-
-This creates:
-
-```
-./local_storage/default_acord_140.pdf
-```
-
-The PDF includes:
-
-* Named insured
-* Premises + building info
-* Coverage rows (Building + BPP)
-* Blanket summary
-* Remarks section (used for chat + hallucination tests)
+*Creates `./local_storage/default_acord_140.pdf`*
 
 ---
 
-## Run the API
+## Running the API
+
+Start the local server:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
+The server will be available at `http://localhost:8000`.
 Health check:
-
 ```bash
 curl http://localhost:8000/health
 ```
 
 ---
 
-## API Usage
+## Feature Usage
 
-### POST `/extract`
+### 1. Extract ACORD-140 Data
+Extracts structured data (Premises, Coverages, etc.) from the PDF.
 
-Extract structured ACORD-140 data using **Gemini multimodal**.
+**Endpoint**: `POST /extract`
 
-#### Request
+```bash
+curl -X POST http://localhost:8000/extract \
+     -H "Content-Type: application/json" \
+     -d '{"filename": "./local_storage/default_acord_140.pdf"}'
+```
 
+**Response Example:**
 ```json
 {
-  "filename": "default_acord_140.pdf"
-}
-```
-
-If omitted, defaults to:
-
-```
-./local_storage/default_acord_140.pdf
-```
-
-#### Response (PDFContent)
-
-```json
-{
-  "filename": "default_acord_140.pdf",
-  "text_content": "...",
-  "page_count": 1,
   "acord_data": {
-    "named_insured": {
-      "value": "TechInnovate Solutions Inc.",
-      "confidence_score": 0.95,
-      "reasoning": "Found in NAMED INSURED field..."
-    },
+    "named_insured": { "value": "TechInnovate Solutions Inc.", "confidence_score": 0.95 },
     "premises_information": [ ... ]
   }
 }
 ```
 
-#### Missing field policy
+### 2. Chat with Document
+Chat with the extraction context. Enforces strict grounding (no outside knowledge).
 
-* `value`: empty string `""`
-* `confidence_score`: ≤ 0.3
-* `reasoning`: explains absence
-
----
-
-### POST `/chat`
-
-Ask questions **only about the selected document**.
-
-#### Request
-
-```json
-{
-  "message": "What renovations were done in December 2025?"
-}
-```
-
-#### Grounded answer
-
-```json
-{
-  "answer": "The building was renovated to include energy-efficient HVAC in December 2025."
-}
-```
-
-#### Hallucination refusal (exact)
-
-```json
-{
-  "answer": "I don't know based on the provided document."
-}
-```
-
-**This string is enforced by tests.**
-
----
-
-## Confidence Gates (Tests)
-
-All outputs are validated via **automated tests**.
-
-### Run tests
+**Endpoint**: `POST /chat`
 
 ```bash
-pytest -q
+curl -X POST http://localhost:8000/chat \
+     -H "Content-Type: application/json" \
+     -d '{
+           "message": "What renovations were done?",
+           "filename": "./local_storage/default_acord_140.pdf"
+         }'
 ```
 
-### Test coverage
-
-#### 1. High-confidence extraction accuracy
-
-* Uses `default_acord_140.pdf`
-* Expected values defined in:
-
-  ```
-  tests/fixtures/high_confidence_expected.py
-  ```
-* Validates:
-
-  * Nested field correctness
-  * Confidence thresholds
-  * Monetary normalization
-  * Non-empty reasoning
-
-#### 2. Hallucination / Faithfulness
-
-* Context = extracted PDF text
-* Asks unanswerable question
-* Asserts:
-
-  * Exact refusal string
-  * Passes DeepEval `FaithfulnessMetric`
+**Refusal Example:**
+If you ask a question not in the document (e.g., "Who is the US President?"), it returns:
+`"I don't know based on the provided document."`
 
 ---
 
-## Prompts & Agent Execution
+## Running Tests
 
-### ADK system prompts
+This project uses **DeepEval** and **pytest** to ensure quality and prevent regressions.
 
-```
-prompts/adk/
-  extraction_system.md
-  chat_system.md
-```
-
-### Antigravity task prompts
-
-```
-prompts/antigravity/
-  A_scaffold.md
-  B_synthetic_pdf.md
-  C_extract.md
-  D_chat.md
-  E_tests.md
+### Run All Tests
+```bash
+pytest
 ```
 
-These prompts are **versioned artifacts**, not transient chat input.
+### Test Suite Details
+
+| Test File | Description |
+|-----------|-------------|
+| `tests/test_chat.py` | Basic API functionality tests (happy path, session continuity). |
+| `tests/test_content_quality.py` | **Confidence Gates**: <br>1. **Extraction Accuracy**: Checks values against `high_confidence_expected.py`.<br>2. **Faithfulness**: Uses DeepEval to verify hallucinations are caught. |
+
+### DeepEval Configuration
+Tests use a custom `GeminiDeepEval` wrapper (`tests/deepeval_config.py`) to interface with Gemini 2.0 Flash.
 
 ---
 
-## Multi-Day Workflow (Recommended)
+## Project Structure
 
-1. Check `PROJECT_STATUS.md`
-2. Run `pytest`
-3. Execute **one Antigravity task**
-4. Commit
-5. Update `PROJECT_STATUS.md`
-
-This ensures:
-
-* No loss of context
-* Reproducible progress
-* Clear resume points
-
----
-
-## What This Project Explicitly Avoids
-
-* ❌ Vector databases
-* ❌ Embeddings
-* ❌ RAG pipelines
-* ❌ Multi-document chat
-* ❌ Unverified or unscored extraction
-
----
+```
+adk-single-doc-processor/
+  spec/                     # Spec Kit – durable source of truth
+  prompts/                  # Versioned prompts (ADK + Antigravity)
+  app/                      # FastAPI app, agents, services, models
+  scripts/                  # Synthetic ACORD PDF generator
+  local_storage/            # Local PDFs (default input)
+  tests/                    # DeepEval confidence gates
+  PROJECT_STATUS.md         # Resume point across days
+  README.md
+```
 
 ## Intended Use Cases
-
 * ACORD document automation
 * Agentic AI evaluation patterns
-* Multimodal extraction benchmarking
 * Hallucination-resistant chat systems
-* ADK + FastAPI reference architecture
-
----
-
-## License / Usage
-
-Internal / experimental use unless otherwise specified.
-Designed as a **reference implementation**, not a production claims system.
-
----
-
-## Next Logical Extensions (Optional)
-
-* Low-confidence / partial ACORD generator
-* Page-level citation enforcement
-* Multiple premises stress tests
-* Schema-driven extraction evaluation
-
----
-
-If you want, I can also generate:
-
-* A **Mermaid architecture diagram**
-* A **curl-only demo script**
-* A **CI YAML** that blocks merges if DeepEval fails
-* A **second synthetic PDF** for partial/missing-data tests

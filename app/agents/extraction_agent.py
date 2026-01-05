@@ -31,26 +31,53 @@ class ExtractionAgent:
         - confidence_score: A float between 0.0 and 1.0. If missing or uncertain, this must be <= 0.3.
         - reasoning: A brief explanation of where the value was found or why it is missing.
 
+        **Normalization Rules:**
+        - **Money/Currency**: For 'amount' and 'deductible' fields, strictly normalize values to the format "$X,XXX.XX" or "$X,XXX" (keep decimals if present, use commas). Example: "$1,500,000".
+        - **Percentages**: Keep as found (e.g. "80%").
+
         Fields to extract:
         - agency_name
-        - applicant_name
+        - named_insured (often labeled "NAMED INSURED")
         - effective_date
         - expiration_date
-        - locations: A list of location descriptions found in the document.
+        - premises_information: A list of premises found. Each premises contains:
+            - premises_number
+            - building_number
+            - street_address
+            - coverage_information: A list of coverages for this premises/building. Each coverage contains:
+                - subject_of_insurance (e.g. "Building", "Business Personal Property")
+                - amount (Normalized)
+                - coinsurance_pct (e.g. "80%")
+                - valuation (e.g. "RC", "ACV")
+                - causes_of_loss (e.g. "Special", "Broad")
+                - deductible (Normalized)
         
         Schema structure:
         {
           "agency_name": {"value": "...", "confidence_score": 0.95, "reasoning": "..."},
-          "applicant_name": {"value": "...", "confidence_score": ..., "reasoning": ...},
+          "named_insured": {"value": "...", "confidence_score": ..., "reasoning": ...},
           "effective_date": ...,
           "expiration_date": ...,
-          "locations": [
-             {"value": "Location 1 address...", "confidence_score": ..., "reasoning": ...},
-             ...
+          "premises_information": [
+             {
+                 "premises_number": {"value": "...", ...},
+                 "building_number": {"value": "...", ...},
+                 "street_address": {"value": "...", ...},
+                 "coverage_information": [
+                     {
+                         "subject_of_insurance": {"value": "...", ...},
+                         "amount": {"value": "...", ...},
+                         "coinsurance_pct": {"value": "...", ...},
+                         "valuation": {"value": "...", ...},
+                         "causes_of_loss": {"value": "...", ...},
+                         "deductible": {"value": "...", ...}
+                     }
+                 ]
+             }
           ]
         }
         
-        Ensure the output is valid JSON. Do not include markdown formatting like ```json ... ``` unless necessary, but preferably just the raw JSON string.
+        Ensure the output is valid JSON. Do not include markdown formatting.
         """
 
         contents = [prompt]
