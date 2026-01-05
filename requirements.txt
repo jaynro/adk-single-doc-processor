@@ -5,3 +5,7 @@ reportlab
 pytest
 deepeval
 google-adk
+
+pypdf
+google-generativeai
+httpx
